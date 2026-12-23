@@ -7,19 +7,14 @@ docstring is its line in the list.
 import math
 import random
 
-from colour import drift, mix, ramp, wave
+from colour import drift, family, mix, ramp, wave
 
 # Blue sits near full in most of these, so what the eye tells apart is the
 # green, the red and the dark: keep neighbours in a palette far apart in those.
 DARK, VIOLET, BLUE, AZURE, CYAN, TEAL, ICE = (
     (0, 0, 12), (110, 0, 255), (0, 10, 255), (0, 90, 255),
     (0, 200, 255), (0, 210, 150), (150, 230, 255))
-SCENES = {}
-
-
-def scene(f):
-    SCENES[f.__name__] = f
-    return f
+SCENES, scene = family()
 
 
 @scene

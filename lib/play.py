@@ -21,7 +21,7 @@ BOARD, GPU, RAM = "X870 Steel Legend", "7900 XTX Phantom", "ENE DRAM"
 # In direct mode this board shows red as green and green as red. Its built-in
 # modes, the RAM and the GPU do not.
 SWAPPED = (BOARD,)
-GPU_COLOUR = (0, 40, 255)  # held still during animations, apart from pulses
+GPU_COLOUR = (0, 40, 255)  # held still during animations, unless the family sets GPU
 
 
 def main():
@@ -46,7 +46,7 @@ def main():
         draw = module.SCENES[name]
     seconds = float(sys.argv[3]) if len(sys.argv) > 3 else math.inf
     fans = layout.load()
-    by_fan = getattr(module, "BY_FAN", False)
+    by_fan = getattr(draw, "by_fan", False)
     if by_fan and not fans:
         sys.exit("lights: run `lights map` first, to find the fans")
 
@@ -80,7 +80,7 @@ def main():
             k += 1
         targets.append((d, leds))
 
-    rest = (0, 0, 0) if family == "flash" else GPU_COLOUR
+    rest = (0, 0, 0) if family == "flash" else getattr(module, "GPU", GPU_COLOUR)
     if family == "flash":
         ripple(name)
     shown = None

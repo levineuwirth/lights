@@ -5,20 +5,14 @@ i / n is how far round it an LED sits.
 """
 import math
 
-from colour import drift, mix, ramp, wave
+from colour import drift, family, mix, ramp, wave
 from scenes.blue import AZURE, BLUE, CYAN, DARK, ICE, TEAL, VIOLET
 
-BY_FAN = True
 COUNT = 6  # stops; the player sets the real number
-SCENES = {}
+SCENES, scene = family()
 
 
-def scene(f):
-    SCENES[f.__name__] = f
-    return f
-
-
-@scene
+@scene(by_fan=True)
 def relay(t, z, i, n):
     """one comet laps a fan, then hops to the next, all round the case"""
     lap = 1.1
@@ -27,7 +21,7 @@ def relay(t, z, i, n):
     return mix(mix((0, 0, 14), colour, math.exp(-age * 1.3)), ICE, math.exp(-age * 9))
 
 
-@scene
+@scene(by_fan=True)
 def orbit(t, z, i, n):
     """a comet circling every fan, neighbours half a turn apart"""
     behind = (t / 2.6 + z / 2 - i / n) % 1
@@ -35,13 +29,13 @@ def orbit(t, z, i, n):
     return mix(mix(DARK, colour, math.exp(-behind * 3.5)), ICE, math.exp(-behind * 25))
 
 
-@scene
+@scene(by_fan=True)
 def twirl(t, z, i, n):
     """each fan half violet, half cyan, slowly turning"""
     return ramp([VIOLET, BLUE, CYAN], wave(i / n - t / 5 + z / 3))
 
 
-@scene
+@scene(by_fan=True)
 def pulse(t, z, i, n):
     """whole fans swell one after another"""
     x = t / 5 - z / COUNT

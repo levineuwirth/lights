@@ -4,6 +4,33 @@ import math
 TAU = 2 * math.pi
 
 
+def family():
+    """-> (scenes by name, the @scene that adds one)
+
+    @scene(by_fan=True) is for a scene that needs `lights map`: its zones are
+    then fans, RAM sticks and the board's strip, and i / n is how far round.
+    """
+    scenes = {}
+
+    def scene(f=None, *, by_fan=False):
+        def add(f):
+            f.by_fan = by_fan
+            scenes[f.__name__] = f
+            return f
+        return add(f) if f else add
+    return scenes, scene
+
+
+def noise(seed, t):
+    """0..1, wandering smoothly, a new value each whole t"""
+    def at(k):
+        return math.sin(k * 12.9898 + seed * 78.233) * 43758.5453 % 1
+    k = math.floor(t)
+    x = t - k
+    x = x * x * (3 - 2 * x)
+    return at(k) * (1 - x) + at(k + 1) * x
+
+
 def mix(a, b, x):
     x = min(1.0, max(0.0, x))
     return tuple(round(p + (q - p) * x) for p, q in zip(a, b))

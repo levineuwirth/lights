@@ -37,14 +37,20 @@ play() {
   exec "$python" "$root/lib/play.py" "$@"
 }
 
+# A family is a file of animations in lib/scenes.
+family() { [[ $1 =~ ^[a-z]+$ && -f $root/lib/scenes/$1.py ]]; }
+
 remember() { (IFS=$'\t'; echo "$*"); }
 
 # Put back what was showing before a pulse.
 restore() {
   local -a words
   while IFS=$'\t' read -ra words <&3; do
+    if family "${words[0]}"; then # it had ended: its last frame
+      "$0" "${words[0]}" "${words[1]}" 1
+      continue
+    fi
     case "${words[0]}" in
-      blue | dusk | fans) "$0" "${words[0]}" "${words[1]}" 1 ;; # it had ended: its last frame
       temp) "$0" temp once ;;
       *) "$0" "${words[@]}" ;;
     esac
@@ -76,16 +82,14 @@ usage() {
 lights off                  everything dark
 lights RRGGBB               one colour everywhere (lights ff6a00)
 lights split AAAAAA BBBBBB  fans and board one colour, RAM and GPU the other
-lights ember | ice | violet two-colour scenes
+lights amber | ice | violet two-colour scenes
 lights rainbow | cycle | breathe [RRGGBB]
 lights fx MODE [RRGGBB]     any board effect: wave spring stack cram scan neon
                             water random strobe music ...
 lights temp                 follow the CPU temperature, blue to red, until Ctrl-C
 lights temp demo            sweep that colour range once
-lights blue                 list the blue animations
-lights blue SCENE [SECONDS] play one, until Ctrl-C or the next scene
-lights dusk [SCENE [SECONDS]]  the same scenes in violet, magenta and pink
-lights fans [SCENE [SECONDS]]  the same, for scenes that follow each fan
+lights FAMILY               list its animations: blue dusk forest sunset ember fans
+lights FAMILY SCENE [SECONDS]  play one, until Ctrl-C or the next scene
 lights map [HEADER]         find where each fan begins, for `fans`; or redo one header
 lights run COMMAND...       run it, then pulse green or red by how it went
 lights flash ok | fail      just the pulses
@@ -152,10 +156,25 @@ pulse() {
 
 case "${1:-}" in
   "" | -h | --help | help) usage; exit ;;
-  blue | dusk | fans) [ $# -ge 2 ] || { "$python" "$root/lib/play.py" "$1"; exit; } ;;
   flash) flash "${2:-}"; exit ;;
   run) shift; [ $# -ge 1 ] || { usage >&2; exit 2; }; run "$@" ;;
 esac
+if family "$1" && [ $# -eq 1 ]; then "$python" "$root/lib/play.py" "$1"; exit; fi
+# Settle the scene's name before stopping the one on show. The start of a name
+# will do, if only one scene has it.
+if family "$1"; then
+  names=$("$python" "$root/lib/play.py" "$1" | awk '{print $1}')
+  found=$(grep -x -- "$2" <<<"$names" || grep -- "^$2" <<<"$names" || true)
+  if [ -z "$found" ] || [[ $found == *$'\n'* ]]; then
+    echo "lights: $1 has no single scene '$2'; it has:" $names >&2
+    exit 2
+  fi
+  if [ $# -ge 3 ] && ! [[ $3 =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+    echo "lights: '$3' is not a number of seconds" >&2
+    exit 2
+  fi
+  set -- "$1" "$found" "${@:3}"
+fi
 stop
 
 # An effect only covers the board, so it goes on top of the scene before it.
@@ -167,11 +186,10 @@ esac
 
 case "${1:-}" in
   temp) temp "${2:-}" ;;
-  blue | dusk | fans) play "$@" ;;
   map) exec "$python" "$root/lib/map.py" "${@:2}" ;;
   off) rgb -d "$board" -m off -d "$ram" -m off -d "$gpu" -m direct -c 000000 ;;
   split) [ $# -eq 3 ] || { usage >&2; exit 2; }; split "$2" "$3" ;;
-  ember) split ff3000 ff9000 ;;
+  amber) split ff3000 ff9000 ;;
   ice) split 0040ff 00ffff ;;
   violet) split 7000ff ff0080 ;;
   rainbow) rgb -d "$board" -m rainbow -d "$ram" -m rainbow -d "$gpu" -m direct -c 7000ff ;;
@@ -183,11 +201,11 @@ case "${1:-}" in
     [ $# -ge 2 ] || { usage >&2; exit 2; }
     if [ $# -ge 3 ]; then hex "$3"; rgb -d "$board" -m "$2" -c "$3"; else rgb -d "$board" -m "$2"; fi ;;
   tour)
-    for s in ember ice violet rainbow cycle breathe "fx wave" "fx spring" "fx stack" "fx scan" "fx neon" "fx water"; do
+    for s in amber ice violet rainbow cycle breathe "fx wave" "fx spring" "fx stack" "fx scan" "fx neon" "fx water"; do
       echo "$s"
       # shellcheck disable=SC2086
       "$0" $s; sleep "${2:-6}"
     done
     "$0" off ;;
-  *) split "$1" "$1" ;;
+  *) if family "$1"; then play "$@"; else split "$1" "$1"; fi ;;
 esac
