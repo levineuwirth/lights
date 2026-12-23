@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# lights: scenes for the case lights through OpenRGB (board + fans, RAM, GPU).
+# The mouse and monitor are left alone.
+set -euo pipefail
+
+board="X870 Steel Legend"
+gpu="7900 XTX Phantom"
+ram="ENE DRAM" # matches both sticks
+
+root=$(dirname "$(dirname "$(readlink -f "$0")")")
+python=${LIGHTS_PYTHON:-$root/.python/bin/python3}
+running=${XDG_RUNTIME_DIR:-/tmp}/lights.pid
+
+# Only one animation at a time: any scene stops the one before it.
+# A finished process its shell has not collected yet still has a pid but no
+# command line, so ask for the command line rather than `kill -0`.
+playing() { grep -qaE 'lights|play\.py' "/proc/$1/cmdline" 2>/dev/null; }
+
+stop() {
+  local pid i
+  [ -f "$running" ] || return 0
+  pid=$(<"$running")
+  if playing "$pid"; then
+    kill "$pid" 2>/dev/null || true
+    for ((i = 0; i < 40; i++)); do playing "$pid" || break; sleep 0.05; done
+    if playing "$pid"; then echo "lights: scene $pid will not stop" >&2; exit 1; fi
+  fi
+  rm -f "$running"
+}
+
+usage() {
+  cat <<'U'
+lights off                  everything dark
+lights RRGGBB               one colour everywhere (lights ff6a00)
+lights split AAAAAA BBBBBB  fans and board one colour, RAM and GPU the other
+lights ember | ice | violet two-colour scenes
+lights rainbow | cycle | breathe [RRGGBB]
+lights fx MODE [RRGGBB]     any board effect: wave spring stack cram scan neon
+                            water random strobe music ...
+lights temp                 follow the CPU temperature, blue to red, until Ctrl-C
+lights temp demo            sweep that colour range once
+lights blue                 list the blue animations
+lights blue SCENE [SECONDS] play one, until Ctrl-C or the next scene
+lights tour [SECONDS]       step through the lot (default 6 each), then off
+U
+}
+hex() { [[ $1 =~ ^[0-9A-Fa-f]{6}$ ]] || { echo "lights: '$1' is not a RRGGBB colour" >&2; exit 2; }; }
+rgb() { openrgb "$@" >/dev/null; }
+
+# split BOARD_COLOUR RAM_GPU_COLOUR. The GPU only has a direct mode.
+split() {
+  hex "$1"; hex "$2"
+  rgb -d "$board" -m static -c "$1" -d "$ram" -m static -c "$2" -d "$gpu" -m direct -c "$2"
+}
+
+cool=40 hot=85 # degrees C at full blue and full red
+
+# heat DEGREES: blue, cyan, green, yellow, red
+heat() {
+  local t=$1 h
+  ((t < cool)) && t=$cool
+  ((t > hot)) && t=$hot
+  h=$(((hot - t) * 240 / (hot - cool)))
+  if ((h < 60)); then printf 'ff%02x00' $((h * 255 / 60))
+  elif ((h < 120)); then printf '%02xff00' $(((120 - h) * 255 / 60))
+  elif ((h < 180)); then printf '00ff%02x' $(((h - 120) * 255 / 60))
+  else printf '00%02xff' $(((240 - h) * 255 / 60)); fi
+}
+# Direct mode is meant for frequent updates; the other modes are not.
+direct() { rgb -d "$board" -m direct -c "$1" -d "$ram" -m direct -c "$1" -d "$gpu" -m direct -c "$1"; }
+
+temp() {
+  local d sensor="" raw avg="" t c last=""
+  if [ "${1:-}" = demo ]; then
+    for ((t = cool; t <= hot; t += 3)); do c=$(heat "$t"); echo "$t C  $c"; direct "$c"; sleep 0.4; done
+    return
+  fi
+  for d in /sys/class/hwmon/hwmon*; do
+    [ "$(cat "$d/name")" = k10temp ] && sensor=$d/temp1_input
+  done
+  [ -n "$sensor" ] || { echo "lights: no k10temp sensor" >&2; exit 1; }
+  while :; do
+    raw=$(<"$sensor")
+    avg=$(((${avg:-$raw} * 2 + raw) / 3)) # smooth: this sensor is jumpy
+    t=$((avg / 1000)) c=$(heat "$((avg / 1000))")
+    if [ "$c" != "$last" ]; then echo "$t C  $c"; direct "$c"; last=$c; fi
+    sleep 1
+  done
+}
+
+case "${1:-}" in
+  "" | -h | --help | help) usage; exit ;;
+  blue) [ $# -ge 2 ] || { "$python" "$root/lib/play.py" blue; exit; } ;;
+esac
+stop
+
+case "${1:-}" in
+  temp) echo $$ >"$running"; temp "${2:-}" ;;
+  blue) echo $$ >"$running"; exec "$python" "$root/lib/play.py" "$@" ;;
+  off) rgb -d "$board" -m off -d "$ram" -m off -d "$gpu" -m direct -c 000000 ;;
+  split) [ $# -eq 3 ] || { usage >&2; exit 2; }; split "$2" "$3" ;;
+  ember) split ff3000 ff9000 ;;
+  ice) split 0040ff 00ffff ;;
+  violet) split 7000ff ff0080 ;;
+  rainbow) rgb -d "$board" -m rainbow -d "$ram" -m rainbow -d "$gpu" -m direct -c 7000ff ;;
+  cycle) rgb -d "$board" -m "spectrum cycle" -d "$ram" -m "spectrum cycle" -d "$gpu" -m direct -c ffffff ;;
+  breathe)
+    c=${2:-0040ff}; hex "$c"
+    rgb -d "$board" -m breathing -c "$c" -d "$ram" -m breathing -c "$c" -d "$gpu" -m direct -c "$c" ;;
+  fx)
+    [ $# -ge 2 ] || { usage >&2; exit 2; }
+    if [ $# -ge 3 ]; then hex "$3"; rgb -d "$board" -m "$2" -c "$3"; else rgb -d "$board" -m "$2"; fi ;;
+  tour)
+    for s in ember ice violet rainbow cycle breathe "fx wave" "fx spring" "fx stack" "fx scan" "fx neon" "fx water"; do
+      echo "$s"
+      # shellcheck disable=SC2086
+      "$0" $s; sleep "${2:-6}"
+    done
+    "$0" off ;;
+  *) split "$1" "$1" ;;
+esac
