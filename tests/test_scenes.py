@@ -11,6 +11,7 @@ LIB = Path(__file__).resolve().parent.parent / "lib"
 sys.path.insert(0, str(LIB))
 import importlib
 
+import day
 import layout
 import signals
 
@@ -35,6 +36,20 @@ class Scenes(unittest.TestCase):
                 self.assertEqual(f(base, kind, signals.LENGTH), base)
                 for peak in (0.5, 1.5):
                     self.assertEqual(f(base, kind, peak * signals.PULSE), colour)
+
+    def test_day(self):
+        want = {0: "ember", 5.9: "ember", 6.5: "forest", 12: "blue", 18: "sunset", 23: "ember"}
+        for h, family in want.items():
+            self.assertEqual((day.at(h)[0][1], day.at(h)[2]), (family, 1))
+        entry, before, x = day.at(17 + day.FADE / 2)
+        self.assertEqual((entry[1], before[1]), ("sunset", "blue"))
+        self.assertAlmostEqual(x, 0.5)
+        self.assertEqual(day.at(6)[1][1], "ember")  # the fade out of the night
+        for t in range(0, 80):
+            for z in range(day.COUNT):
+                c = day.hello(t / 10, (z, 1, 8), (z, 1, 8))
+                self.assertTrue(all(isinstance(v, int) and 0 <= v <= 255 for v in c))
+        self.assertEqual(day.hello(0.1, (5, 0, 8), (5, 0, 8)), day.BLACK)
 
     def test_parts(self):
         zones = [("DRAM", 2), ("RGB", 1), ("Addressable Header 1", 5), ("Addressable Header 2", 2)]

@@ -37,6 +37,8 @@ play() {
   exec "$python" "$root/lib/play.py" "$@"
 }
 
+seconds() { [[ $1 =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "lights: '$1' is not a number of seconds" >&2; exit 2; }; }
+
 # A family is a file of animations in lib/scenes.
 family() { [[ $1 =~ ^[a-z]+$ && -f $root/lib/scenes/$1.py ]]; }
 
@@ -52,6 +54,7 @@ restore() {
     fi
     case "${words[0]}" in
       temp) "$0" temp once ;;
+      day) "$0" day 1 ;;
       *) "$0" "${words[@]}" ;;
     esac
   done 3<<<"$1"
@@ -90,6 +93,8 @@ lights temp                 follow the CPU temperature, blue to red, until Ctrl-
 lights temp demo            sweep that colour range once
 lights FAMILY               list its animations: blue dusk forest sunset ember fans
 lights FAMILY SCENE [SECONDS]  play one, until Ctrl-C or the next scene
+lights day                  a scene by time of day, changing as it goes
+lights hello                a welcome, then the same
 lights map [HEADER]         find where each fan begins, for `fans`; or redo one header
 lights run COMMAND...       run it, then pulse green or red by how it went
 lights flash ok | fail      just the pulses
@@ -157,6 +162,7 @@ pulse() {
 case "${1:-}" in
   "" | -h | --help | help) usage; exit ;;
   flash) flash "${2:-}"; exit ;;
+  day | hello) seconds "${2:-0}" ;;
   run) shift; [ $# -ge 1 ] || { usage >&2; exit 2; }; run "$@" ;;
 esac
 if family "$1" && [ $# -eq 1 ]; then "$python" "$root/lib/play.py" "$1"; exit; fi
@@ -169,10 +175,7 @@ if family "$1"; then
     echo "lights: $1 has no single scene '$2'; it has:" $names >&2
     exit 2
   fi
-  if [ $# -ge 3 ] && ! [[ $3 =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
-    echo "lights: '$3' is not a number of seconds" >&2
-    exit 2
-  fi
+  seconds "${3:-0}"
   set -- "$1" "$found" "${@:3}"
 fi
 stop
@@ -180,12 +183,15 @@ stop
 # An effect only covers the board, so it goes on top of the scene before it.
 case "$1" in
   tour | map) ;;
+  hello) remember day >"$last" ;;
   fx) { grep -v '^fx' "$last" 2>/dev/null || true; remember "$@"; } >"$last.new"; mv "$last.new" "$last" ;;
   *) remember "$@" >"$last" ;;
 esac
 
 case "${1:-}" in
   temp) temp "${2:-}" ;;
+  day) play day auto "${@:2}" ;;
+  hello) play day hello "${@:2}" ;;
   map) exec "$python" "$root/lib/map.py" "${@:2}" ;;
   off) rgb -d "$board" -m off -d "$ram" -m off -d "$gpu" -m direct -c 000000 ;;
   split) [ $# -eq 3 ] || { usage >&2; exit 2; }; split "$2" "$3" ;;

@@ -10,6 +10,7 @@ lights ff6a00          one colour everywhere
 lights blue tide       an animation; `lights blue` lists them;
                        also dusk, forest, sunset, ember and fans
 lights temp            follow the CPU temperature, blue to red
+lights hello           a welcome, then scenes by time of day (`lib/day.py`)
 lights run COMMAND     run it, then pulse green or red by how it went
 lights map             find where each fan begins, for `lights fans`
 ```
