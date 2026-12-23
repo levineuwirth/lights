@@ -86,7 +86,7 @@ lights blue                 list the blue animations
 lights blue SCENE [SECONDS] play one, until Ctrl-C or the next scene
 lights dusk [SCENE [SECONDS]]  the same scenes in violet, magenta and pink
 lights fans [SCENE [SECONDS]]  the same, for scenes that follow each fan
-lights map                  find where each fan begins (once, for `fans`)
+lights map [HEADER]         find where each fan begins, for `fans`; or redo one header
 lights run COMMAND...       run it, then pulse green or red by how it went
 lights flash ok | fail      just the pulses
 lights tour [SECONDS]       step through the lot (default 6 each), then off
@@ -168,7 +168,7 @@ esac
 case "${1:-}" in
   temp) temp "${2:-}" ;;
   blue | dusk | fans) play "$@" ;;
-  map) exec "$python" "$root/lib/map.py" ;;
+  map) exec "$python" "$root/lib/map.py" "${@:2}" ;;
   off) rgb -d "$board" -m off -d "$ram" -m off -d "$gpu" -m direct -c 000000 ;;
   split) [ $# -eq 3 ] || { usage >&2; exit 2; }; split "$2" "$3" ;;
   ember) split ff3000 ff9000 ;;

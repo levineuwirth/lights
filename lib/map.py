@@ -54,22 +54,24 @@ def walk(name, count, show):
 def main():
     if not sys.stdin.isatty():
         sys.exit("lights map: run this in a terminal")
+    only = sys.argv[1] if len(sys.argv) > 1 else ""
     from openrgb import OpenRGBClient
     from openrgb.utils import RGBColor
 
     board = next((d for d in OpenRGBClient(name="lights").devices if BOARD in d.name), None)
     if board is None:
         sys.exit("lights: OpenRGB does not show the board")
+    headers = [z for z in board.zones if z.name.startswith(f"Addressable Header {only}")]
+    if not headers:
+        sys.exit(f"lights map: no addressable header {only}")
     board.set_mode("direct")
     print(HELP)
-    found, old = {}, termios.tcgetattr(sys.stdin)
+    found, old = (layout.load() or {}) if only else {}, termios.tcgetattr(sys.stdin)
     # Unbuffered, or an arrow key's later bytes would be lost to the next read.
     sys.stdin = open(sys.stdin.fileno(), "r", buffering=1, newline="", closefd=False)
     try:
         tty.setraw(sys.stdin, termios.TCSADRAIN)
-        for z in board.zones:
-            if not z.name.startswith("Addressable"):
-                continue
+        for z in headers:
             first = sum(len(o.leds) for o in board.zones if o.id < z.id)
 
             def show(px):
