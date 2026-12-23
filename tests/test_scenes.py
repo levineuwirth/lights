@@ -11,6 +11,9 @@ LIB = Path(__file__).resolve().parent.parent / "lib"
 sys.path.insert(0, str(LIB))
 import importlib
 
+import layout
+import signals
+
 
 class Scenes(unittest.TestCase):
     def test_scenes(self):
@@ -20,8 +23,26 @@ class Scenes(unittest.TestCase):
                     px = [draw(t / 2, z, i, 80)
                           for t in range(240) for z in range(5) for i in range(0, 80, 3)]
                     self.assertTrue(all(isinstance(v, int) and 0 <= v <= 255 for p in px for v in p))
-                    # The first blues varied by 0 to 23 in green and looked flat.
-                    self.assertGreater(statistics.pstdev(p[1] for p in px), 30)
+                    # The first blues varied by 0 to 23 in green, 0 in red: flat.
+                    self.assertGreater(max(statistics.pstdev(p[c] for p in px) for c in (0, 1)), 30)
+
+    def test_pulse(self):
+        base = (0, 90, 255)
+        for kind, colour in signals.COLOURS.items():
+            for f in (signals.over, signals.stepped):
+                px = [f(base, kind, k / 50) for k in range(200)]
+                self.assertTrue(all(isinstance(v, int) and 0 <= v <= 255 for p in px for v in p))
+                self.assertEqual(f(base, kind, signals.LENGTH), base)
+                for peak in (0.5, 1.5):
+                    self.assertEqual(f(base, kind, peak * signals.PULSE), colour)
+
+    def test_parts(self):
+        zones = [("DRAM", 2), ("RGB", 1), ("Addressable Header 1", 5), ("Addressable Header 2", 2)]
+        stops, leds = layout.parts(zones, {"Addressable Header 1": [2, 1], "Addressable Header 2": []})
+        self.assertEqual(stops, 3)
+        self.assertEqual(leds[0], [(2, 0, 2), (2, 1, 2)])
+        self.assertEqual(leds[2], [(0, 0, 2), (0, 1, 2), (1, 0, 1), None, None])
+        self.assertEqual(leds[3], [None, None])
 
 
 if __name__ == "__main__":

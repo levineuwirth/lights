@@ -10,6 +10,7 @@ ram="ENE DRAM" # matches both sticks
 root=$(dirname "$(dirname "$(readlink -f "$0")")")
 python=${LIGHTS_PYTHON:-$root/.python/bin/python3}
 running=${XDG_RUNTIME_DIR:-/tmp}/lights.pid
+last=${XDG_RUNTIME_DIR:-/tmp}/lights.last # the scene on show, one command a line
 
 # Only one animation at a time: any scene stops the one before it.
 # A finished process its shell has not collected yet still has a pid but no
@@ -28,6 +29,48 @@ stop() {
   rm -f "$running"
 }
 
+# play ARGS...: become the player. Until it is listening, a pulse's signal
+# must not kill it, so it starts with those ignored.
+play() {
+  trap '' USR1 USR2
+  echo "$BASHPID" >"$running"
+  exec "$python" "$root/lib/play.py" "$@"
+}
+
+remember() { (IFS=$'\t'; echo "$*"); }
+
+# Put back what was showing before a pulse.
+restore() {
+  local -a words
+  while IFS=$'\t' read -ra words <&3; do
+    case "${words[0]}" in
+      blue | dusk | fans) "$0" "${words[0]}" "${words[1]}" 1 ;; # it had ended: its last frame
+      temp) "$0" temp once ;;
+      *) "$0" "${words[@]}" ;;
+    esac
+  done 3<<<"$1"
+}
+
+# flash ok|fail: two pulses, then back to the scene. Off stays off.
+flash() {
+  local sig pid was
+  case "$1" in ok) sig=USR1 ;; fail) sig=USR2 ;; *) usage >&2; exit 2 ;; esac
+  pid=$(cat "$running" 2>/dev/null || true)
+  if [ -n "$pid" ] && playing "$pid"; then kill -s "$sig" "$pid"; return; fi
+  was=$(cat "$last" 2>/dev/null || echo off)
+  [ "$was" != off ] || return 0
+  if (play flash "$1"); then restore "$was"; fi
+}
+
+# run COMMAND...: run it, pulse by how it went, and pass its status on.
+run() {
+  local status=0
+  "$@" || status=$?
+  if [ "$status" -eq 0 ]; then set -- ok; else set -- fail; fi
+  "$0" flash "$1" </dev/null >/dev/null 2>&1 &
+  exit "$status"
+}
+
 usage() {
   cat <<'U'
 lights off                  everything dark
@@ -41,6 +84,11 @@ lights temp                 follow the CPU temperature, blue to red, until Ctrl-
 lights temp demo            sweep that colour range once
 lights blue                 list the blue animations
 lights blue SCENE [SECONDS] play one, until Ctrl-C or the next scene
+lights dusk [SCENE [SECONDS]]  the same scenes in violet, magenta and pink
+lights fans [SCENE [SECONDS]]  the same, for scenes that follow each fan
+lights map                  find where each fan begins (once, for `fans`)
+lights run COMMAND...       run it, then pulse green or red by how it went
+lights flash ok | fail      just the pulses
 lights tour [SECONDS]       step through the lot (default 6 each), then off
 U
 }
@@ -67,10 +115,11 @@ heat() {
   else printf '00%02xff' $(((240 - h) * 255 / 60)); fi
 }
 # Direct mode is meant for frequent updates; the other modes are not.
-direct() { rgb -d "$board" -m direct -c "$1" -d "$ram" -m direct -c "$1" -d "$gpu" -m direct -c "$1"; }
+# In it, the board shows red as green and green as red, so swap them back.
+direct() { rgb -d "$board" -m direct -c "${1:2:2}${1:0:2}${1:4:2}" -d "$ram" -m direct -c "$1" -d "$gpu" -m direct -c "$1"; }
 
 temp() {
-  local d sensor="" raw avg="" t c last=""
+  local d sensor="" raw avg="" t c shown="" kid=""
   if [ "${1:-}" = demo ]; then
     for ((t = cool; t <= hot; t += 3)); do c=$(heat "$t"); echo "$t C  $c"; direct "$c"; sleep 0.4; done
     return
@@ -79,24 +128,47 @@ temp() {
     [ "$(cat "$d/name")" = k10temp ] && sensor=$d/temp1_input
   done
   [ -n "$sensor" ] || { echo "lights: no k10temp sensor" >&2; exit 1; }
+  trap '[ -z "$kid" ] || kill "$kid" 2>/dev/null; exit 0' TERM INT
+  trap 'pulse ok' USR1
+  trap 'pulse fail' USR2
+  [ "${1:-}" = once ] || echo $$ >"$running"
   while :; do
     raw=$(<"$sensor")
     avg=$(((${avg:-$raw} * 2 + raw) / 3)) # smooth: this sensor is jumpy
     t=$((avg / 1000)) c=$(heat "$((avg / 1000))")
-    if [ "$c" != "$last" ]; then echo "$t C  $c"; direct "$c"; last=$c; fi
-    sleep 1
+    if [ "$c" != "$shown" ]; then echo "$t C  $c"; direct "$c"; shown=$c; fi
+    [ "${1:-}" != once ] || return 0
+    sleep 1 &
+    wait $! || true # a signal ends the wait early
   done
+}
+# Inside temp: its variables are the ones set here.
+pulse() {
+  "$python" "$root/lib/play.py" flash "$1" &
+  kid=$!
+  wait "$kid" || true
+  kid="" shown=""
 }
 
 case "${1:-}" in
   "" | -h | --help | help) usage; exit ;;
-  blue) [ $# -ge 2 ] || { "$python" "$root/lib/play.py" blue; exit; } ;;
+  blue | dusk | fans) [ $# -ge 2 ] || { "$python" "$root/lib/play.py" "$1"; exit; } ;;
+  flash) flash "${2:-}"; exit ;;
+  run) shift; [ $# -ge 1 ] || { usage >&2; exit 2; }; run "$@" ;;
 esac
 stop
 
+# An effect only covers the board, so it goes on top of the scene before it.
+case "$1" in
+  tour | map) ;;
+  fx) { grep -v '^fx' "$last" 2>/dev/null || true; remember "$@"; } >"$last.new"; mv "$last.new" "$last" ;;
+  *) remember "$@" >"$last" ;;
+esac
+
 case "${1:-}" in
-  temp) echo $$ >"$running"; temp "${2:-}" ;;
-  blue) echo $$ >"$running"; exec "$python" "$root/lib/play.py" "$@" ;;
+  temp) temp "${2:-}" ;;
+  blue | dusk | fans) play "$@" ;;
+  map) exec "$python" "$root/lib/map.py" ;;
   off) rgb -d "$board" -m off -d "$ram" -m off -d "$gpu" -m direct -c 000000 ;;
   split) [ $# -eq 3 ] || { usage >&2; exit 2; }; split "$2" "$3" ;;
   ember) split ff3000 ff9000 ;;
